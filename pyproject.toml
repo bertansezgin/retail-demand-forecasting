@@ -1,0 +1,40 @@
+[project]
+name = "retail-forecast"
+version = "0.1.0"
+description = "Retail demand forecasting and replenishment on the M5 (Walmart) data: PySpark pipeline, backtests, inventory policy optimisation and an MCP server."
+authors = [{ name = "Bertan Sezgin" }]
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+# pyspark is not listed here on purpose: Databricks provides its own Spark,
+# and installing pyspark there breaks the runtime. Locally it comes from the
+# "local" dependency group, which `uv sync` installs by default.
+dependencies = [
+    "pandas>=2.2,<3",
+    "numpy>=1.26",
+    "pyarrow>=15",
+    "lightgbm>=4.3",
+    "statsforecast>=1.7",
+    "pulp>=2.8",
+    "scipy>=1.11",
+    "mcp>=1.9",
+]
+
+[dependency-groups]
+local = ["pyspark>=4.0,<5"]
+dev = ["pytest>=8"]
+
+[tool.uv]
+default-groups = ["local", "dev"]
+
+[project.scripts]
+retail-forecast = "retail_forecast.cli:main"
+retail-forecast-mcp = "retail_forecast.mcp_server:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13.0"]
+build-backend = "uv_build"
