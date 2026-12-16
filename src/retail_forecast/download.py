@@ -16,6 +16,7 @@ from pathlib import Path
 
 M5_URL = "https://github.com/Nixtla/m5-forecasts/raw/main/datasets/m5.zip"
 M5_ZIP_BYTES = 50_219_189
+M5_ZIP_SHA256 = "cc704ba15d6802f8262e6ec7d4c6041e4ad6366a94365e8c84f721e450eed774"  # seen 2026-12-16
 NEEDED = ("sales_train_evaluation.csv", "calendar.csv", "sell_prices.csv")
 
 
@@ -42,6 +43,9 @@ def download_m5(raw_dir: Path, url: str = M5_URL) -> Path:
         with urllib.request.urlopen(url) as resp, open(tmp, "wb") as out:
             shutil.copyfileobj(resp, out)
         tmp.rename(zip_path)
+    digest = sha256(zip_path)
+    if digest != M5_ZIP_SHA256:
+        raise ValueError(f"m5.zip sha256 {digest} differs from the one this code was run with")
     with zipfile.ZipFile(zip_path) as zf:
         for member in zf.infolist():
             name = Path(member.filename).name
@@ -51,5 +55,4 @@ def download_m5(raw_dir: Path, url: str = M5_URL) -> Path:
     missing = [f for f in NEEDED if not (raw_dir / f).exists()]
     if missing:
         raise FileNotFoundError(f"m5.zip did not contain {missing}")
-    print(f"m5.zip sha256 {sha256(zip_path)}")
     return raw_dir

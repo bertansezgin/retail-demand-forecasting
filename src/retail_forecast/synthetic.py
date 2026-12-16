@@ -20,7 +20,9 @@ def write_synthetic_m5(
     n_days: int = 280,
     future_days: int = 28,
     seed: int = 0,
+    mirror_layout: bool = False,
 ) -> Path:
+    """mirror_layout=True writes the public-mirror variant: no `id`/`d` columns, NA for missing."""
     rng = np.random.default_rng(seed)
     out_dir.mkdir(parents=True, exist_ok=True)
     total_days = n_days + future_days
@@ -45,7 +47,9 @@ def write_synthetic_m5(
             "snap_WI": 0,
         }
     )
-    calendar.to_csv(out_dir / "calendar.csv", index=False)
+    if mirror_layout:
+        calendar = calendar.drop(columns=["d"])
+    calendar.to_csv(out_dir / "calendar.csv", index=False, na_rep="NA" if mirror_layout else "")
 
     weekly = np.array([1.3, 1.2, 0.9, 0.8, 0.85, 0.9, 1.05])  # by wday 1..7
     sales_rows, price_rows = [], []
@@ -80,7 +84,10 @@ def write_synthetic_m5(
             for wk in sorted(set(week_id)):
                 if wk >= first_week:
                     price_rows.append((store, item, int(wk), float(prices[week_id == wk][0])))
-    pd.DataFrame(sales_rows).to_csv(out_dir / "sales_train_evaluation.csv", index=False)
+    sales = pd.DataFrame(sales_rows)
+    if mirror_layout:
+        sales = sales.drop(columns=["id"])
+    sales.to_csv(out_dir / "sales_train_evaluation.csv", index=False)
     pd.DataFrame(price_rows, columns=["store_id", "item_id", "wm_yr_wk", "sell_price"]).to_csv(
         out_dir / "sell_prices.csv", index=False
     )

@@ -1,10 +1,13 @@
 """Raw M5 files -> small canonical schema, in PySpark.
 
 Raw M5 layout (one row per item x store, one column per day d_1 .. d_1941):
-    sales_train_evaluation.csv  id, item_id, dept_id, cat_id, store_id, state_id, d_1 ...
-    calendar.csv                date, wm_yr_wk, weekday, wday, month, year, d,
+    sales_train_evaluation.csv  [id,] item_id, dept_id, cat_id, store_id, state_id, d_1 ...
+    calendar.csv                date, wm_yr_wk, weekday, wday, month, year, [d,]
                                 event_name_1, event_type_1, event_name_2, event_type_2,
                                 snap_CA, snap_TX, snap_WI
+The Kaggle files have the `id` and `d` columns; the public mirror used by
+download.py drops them and writes missing values as NA. Both are accepted:
+without `d`, the day number is counted from the first calendar date (d_1).
     sell_prices.csv             store_id, item_id, wm_yr_wk, sell_price
 
 Canonical tables written by this module:
@@ -40,7 +43,7 @@ class RawData:
 
 
 def _read_csv(spark, path: str, schema=None) -> DataFrame:
-    reader = spark.read.option("header", "true")
+    reader = spark.read.option("header", "true").option("nullValue", "NA")
     if schema is not None:
         reader = reader.schema(schema)
     else:
@@ -57,7 +60,7 @@ def sales_schema(header: list[str]) -> T.StructType:
 
 def read_header(path: str) -> list[str]:
     with open(path, encoding="utf-8") as fh:
-        return fh.readline().strip().split(",")
+        return [c.strip().strip('"') for c in fh.readline().strip().split(",")]
 
 
 def load_raw(spark, cfg: Config) -> RawData:
@@ -97,8 +100,14 @@ def load_raw(spark, cfg: Config) -> RawData:
 
 def canonical_calendar(raw: RawData, cfg: Config) -> DataFrame:
     snap_col = f"snap_{cfg.state_id}"
-    return raw.calendar.select(
-        F.expr("cast(substring(d, 3) as int)").alias("day"),
+    cal = raw.calendar.withColumn("date", F.to_date("date"))
+    if "d" in cal.columns:
+        day = F.expr("cast(substring(d, 3) as int)")
+    else:
+        first = cal.agg(F.min("date")).collect()[0][0]
+        day = F.datediff("date", F.lit(first)) + 1
+    return cal.select(
+        day.cast("int").alias("day"),
         F.to_date("date").alias("date"),
         F.col("wm_yr_wk").cast("int").alias("week_id"),
         F.col("wday").cast("int").alias("weekday"),  # 1 = Saturday in M5

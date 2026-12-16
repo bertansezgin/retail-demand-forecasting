@@ -48,3 +48,18 @@ def test_gap_report_finds_planted_problems(run):
     assert rep["pre_launch"]["rows_dropped"] > 0
     # the last synthetic item sells nothing in the final 35 days, in both stores
     assert rep["demand"]["series_with_zero_sales_in_last_window"] == 2
+
+
+def test_mirror_layout_gives_the_same_tables(run, spark, tmp_path):
+    """The downloaded mirror has no id/d columns and NA for missing; result must match."""
+    from retail_forecast.prepare import build_canonical, load_raw
+    from retail_forecast.synthetic import write_synthetic_m5
+
+    cfg, _ = run
+    raw = write_synthetic_m5(tmp_path / "raw", n_items=6, n_days=280, mirror_layout=True)
+    tables = build_canonical(load_raw(spark, cfg.with_overrides(raw_dir=raw)), cfg)
+    got = tables["sales"].toPandas().sort_values(["series_id", "day"]).reset_index(drop=True)
+    want = read_table_pandas(cfg, "sales").sort_values(["series_id", "day"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(got[want.columns], want, check_dtype=False)
+    cal = tables["calendar"].toPandas()
+    assert cal["day"].min() == 1 and cal["event_name"].notna().sum() == 5
