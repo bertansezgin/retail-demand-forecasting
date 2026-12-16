@@ -26,7 +26,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from retail_forecast.config import load_config  # noqa: E402
 
 MODEL_NAMES = {"seasonal_naive": "Seasonal naive (last week)", "ets": "ETS (AutoETS, weekly)",
-               "lightgbm": "LightGBM (global)"}
+               "lightgbm_lag28": "LightGBM, one model (28-day-old features)",
+               "lightgbm": "LightGBM, one model per forecast week"}
 
 
 def pct(x: float, nd: int = 1) -> str:
@@ -80,7 +81,7 @@ def tables(d: dict, cfg) -> tuple[str, dict]:
 
     cats = [r for r in m["by_category"] if r["stage"] == "holdout"]
     out += ["**Hold-out WAPE by category**", "", "| Category | " + " | ".join(MODEL_NAMES.values()) + " |",
-            "|---|---|---|---|"]
+            "|---|" + "---|" * len(MODEL_NAMES)]
     for cat in sorted({r["cat_id"] for r in cats}):
         vals = {r["model"]: r["wape"] for r in cats if r["cat_id"] == cat}
         out.append(f"| {cat} | " + " | ".join(pct(vals[k]) for k in MODEL_NAMES) + " |")
@@ -91,25 +92,39 @@ def tables(d: dict, cfg) -> tuple[str, dict]:
         return next(r for r in sc if r["lead_time_days"] == lead and r["service_level_target"] == sl
                     and r["policy"] == pol)
     u, op = find(cfg.lead_time_days, cfg.service_level, "uniform"), find(cfg.lead_time_days, cfg.service_level, "optimised")
-    out += [f"**Replenishment** ((s, S), daily review, lost sales; lead time {cfg.lead_time_days} days, "
-            f"demand-weighted cycle service target {cfg.service_level:.0%}; simulated on the {u['days']} hold-out days "
-            f"for {u['series']:,} series)", "",
-            "| Policy | Planned stock value | Simulated fill rate | Avg stock value | Lost units | Holding + lost margin |",
-            "|---|---|---|---|---|---|"]
-    for r, name in ((u, "Same service level for every SKU"), (op, "Service level per SKU from the MIP")):
-        out.append(f"| {name} | {money(r['planned_stock_value'])} | {pct(r['sim_fill_rate'])} | "
-                   f"{money(r['sim_avg_stock_value'])} | {r['sim_lost_units']:,.0f} | {money(r['sim_total_cost'])} |")
-    out += ["", f"MIP solve time at the default setting: {op['seconds']:.1f} s (PuLP + CBC, "
-                f"{op['series'] * len(cfg.service_grid):,} binary variables).",
+    sol = op["solver"]
+    out += [f"**Replenishment** ((s, S), daily review, lost sales; lead time {cfg.lead_time_days} days; "
+            f"simulated on the {u['days']} hold-out days for {u['series']:,} series)", "",
+            "| Policy | Fill rate | Avg stock value | Lost units | Holding cost | Lost margin | Holding + lost margin |",
+            "|---|---|---|---|---|---|---|"]
+    for r, name in ((u, f"Uniform: every SKU at {cfg.service_level:.0%} cycle service"),
+                    (op, "MIP: one level per segment, same stock budget")):
+        out.append(f"| {name} | {pct(r['sim_fill_rate'])} | {money(r['sim_avg_stock_value'])} | "
+                   f"{r['sim_lost_units']:,.0f} | {money(r['sim_holding_cost'])} | {money(r['sim_lost_margin'])} | "
+                   f"{money(r['sim_total_cost'])} |")
+    fold_gain = (sol["fold_cost"] - sol["fold_cost_uniform"]) / sol["fold_cost_uniform"]
+    hold_gain = (op["sim_total_cost"] - u["sim_total_cost"]) / u["sim_total_cost"]
+    out += ["", f"On the backtest folds the MIP plan costs {fold_gain:+.1%} against uniform; on the hold-out "
+                f"{hold_gain:+.1%}. Levels chosen per segment: {', '.join(f'{v:.3g}' for v in sol['levels_by_segment'])} "
+                f"(segments ordered by demand-rate quartile, then price tercile).",
+            f"MIP: {sol['segments']} segments x {len(cfg.service_grid)} levels = {sol['binary_variables']} binary "
+            f"variables, PuLP + CBC; the whole scenario (fold simulations + solve + hold-out simulation) took "
+            f"{op['seconds']:.1f} s.",
             f"Cost assumptions (M5 has no cost data): holding {cfg.holding_rate_per_year:.0%} of price per year, "
             f"a lost sale costs {cfg.gross_margin:.0%} of price.", ""]
 
-    out += ["**What-if: lead time x service target** (per-SKU MIP policy; fill rate / avg stock value)", "",
-            "| Lead time | " + " | ".join(f"target {s:.0%}" for s in (0.90, 0.95, 0.98)) + " |", "|---|---|---|---|"]
+    out += ["**What-if: lead time x service level** (uniform plan; fill rate / avg stock value / holding + lost margin)", "",
+            "| Lead time | " + " | ".join(f"service {s:.0%}" for s in (0.90, 0.95, 0.98)) + " |", "|---|---|---|---|"]
     for lead in (3, 7, 14):
-        cells = [f"{pct(find(lead, s, 'optimised')['sim_fill_rate'])} / {money(find(lead, s, 'optimised')['sim_avg_stock_value'])}"
-                 for s in (0.90, 0.95, 0.98)]
+        cells = []
+        for sl in (0.90, 0.95, 0.98):
+            r = find(lead, sl, "uniform")
+            cells.append(f"{pct(r['sim_fill_rate'])} / {money(r['sim_avg_stock_value'])} / {money(r['sim_total_cost'])}")
         out.append(f"| {lead} days | " + " | ".join(cells) + " |")
+    wins = sum(find(lead, sl, "optimised")["sim_total_cost"] < find(lead, sl, "uniform")["sim_total_cost"]
+               for lead in (3, 7, 14) for sl in (0.90, 0.95, 0.98))
+    out += ["", f"The MIP plan has the lower hold-out cost in {wins} of 9 settings "
+                f"(full table: `artifacts/results/replenishment.json`)."]
     out.append("")
 
     import pyspark
@@ -122,8 +137,8 @@ def tables(d: dict, cfg) -> tuple[str, dict]:
         "series": kept["series"],
         "wape": {f"{s}/{k}": o[(s, k)]["wape"] for s in ("backtest", "holdout") for k in MODEL_NAMES},
         "bias": {f"{s}/{k}": o[(s, k)]["bias"] for s in ("backtest", "holdout") for k in MODEL_NAMES},
-        "replenishment_default": {"uniform": {k: v for k, v in u.items()},
-                                  "optimised": {k: v for k, v in op.items()}},
+        "replenishment_default": {"uniform": u, "optimised": op},
+        "mip_wins_of_9": wins,
         "timings": tim,
     }
     return "\n".join(out) + "\n", summary

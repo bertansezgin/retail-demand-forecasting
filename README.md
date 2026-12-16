@@ -42,25 +42,35 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
 3. **Features.** Built in PySpark with range windows on the day number: lags
    of 28 to 56 days, same-weekday mean, rolling means and spread, price
    relative to its running mean, week-on-week price change, calendar events,
-   SNAP days. No demand feature looks at the last 27 days before the target
-   day; a test overwrites those days and checks that no feature changes.
+   SNAP days. Each demand feature is built four times, at least 7, 14, 21
+   and 28 days old. A test overwrites the most recent days and checks that
+   the matching feature set does not change (and that a shorter one does).
 4. **Models.**
    - Seasonal naive: repeat last week.
    - ETS: `statsforecast` AutoETS with weekly seasonality, one fit per series
      on the last 365 days, spread over Spark workers with `applyInPandas`.
-   - LightGBM: one Tweedie model across all series. Because every feature is
-     at least 28 days old, one model forecasts all 28 days directly.
+   - LightGBM: global Tweedie models across all series, one per forecast
+     week. The week-1 model uses features at least 7 days old, the week-4
+     model at least 28, so each forecasts its week directly from data known
+     at the origin, without feeding forecasts back in. The week-4 model on
+     its own over all 28 days is kept as `lightgbm_lag28` for comparison.
 5. **Backtest.** Three 28-day folds with rolling origins, then a 28-day
    hold-out that is scored once at the end, like the first weeks after going
    live. WAPE and bias are reported for both, overall and by category.
 6. **Replenishment.** Per SKU x store, daily review, lost sales:
-   reorder point `s = mean demand over lead time + z x error spread over lead time`,
+   reorder point `s = forecast demand over lead time + z x error spread over lead time`,
    order-up-to `S = s + one week of demand`. The error spread comes from the
    backtest itself (RMSE of lead-time sums of LightGBM errors), not from a
-   textbook formula. A MIP (PuLP + CBC) gives each SKU one service level from
-   a grid so that the demand-weighted service target is met with the least
-   planned stock value. Both the MIP policy and a uniform policy are simulated
-   on the hold-out actuals, which the planner never saw.
+   textbook formula. Two plans:
+   - uniform: every SKU at the same cycle service level (95% by default);
+   - MIP (PuLP + CBC): SKUs are put in 12 segments (demand-rate quartile x
+     price tercile) and each segment gets one service level from a grid. The
+     cost of every (segment, level) pair is measured by simulating it on the
+     three backtest folds, and the MIP minimises holding cost + lost margin
+     while holding no more stock value than the uniform plan.
+
+   Both plans are then simulated on the hold-out actuals, which neither the
+   forecasts nor the MIP saw.
 7. **What-if.** `what_if(lead_time_days, service_level)` re-plans and
    re-simulates: what happens to fill rate, stock and cost if the supplier
    takes 14 days instead of 7, or the target goes from 95% to 98%.
@@ -68,7 +78,105 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
 ## Results
 
 <!-- RESULTS:START -->
+Measured on 2026-12-17 by `scripts/measure.py`.
+
+**Data**
+
+| | |
+|---|---|
+| State | TX |
+| Series (SKU x store) | 3,000 (1,000 items x 3 stores) |
+| Days | 2011-01-29 to 2016-05-22 |
+| Rows after dropping pre-launch days | 4,756,270 |
+| Pre-launch rows dropped | 1,066,730 (18.3%) |
+| Zero-sale days | 62.6% |
+| Series with zero sales on more than half of days | 2,154 |
+| Data checks passed | 4 of 4 |
+
+**Forecast accuracy** (28-day horizon; backtest = 3 rolling origins, days 1830-1913; hold-out = days 1914-1941, scored once at the end)
+
+| Model | Backtest WAPE | Backtest bias | Hold-out WAPE | Hold-out bias | Median series WAPE (hold-out) |
+|---|---|---|---|---|---|
+| Seasonal naive (last week) | 89.3% | -6.1% | 88.6% | -7.2% | 110.0% |
+| ETS (AutoETS, weekly) | 77.1% | -1.8% | 75.8% | -3.6% | 118.5% |
+| LightGBM, one model (28-day-old features) | 78.7% | -1.6% | 75.0% | -8.9% | 120.4% |
+| LightGBM, one model per forecast week | 77.4% | -0.4% | 74.6% | -8.2% | 121.0% |
+
+LightGBM hold-out WAPE vs the better baseline: -1.2% points (-1.6% relative).
+
+**Hold-out WAPE by category**
+
+| Category | Seasonal naive (last week) | ETS (AutoETS, weekly) | LightGBM, one model (28-day-old features) | LightGBM, one model per forecast week |
+|---|---|---|---|---|
+| FOODS | 79.0% | 67.6% | 66.4% | 65.8% |
+| HOBBIES | 123.0% | 107.1% | 107.1% | 107.0% |
+| HOUSEHOLD | 100.2% | 84.6% | 84.8% | 84.5% |
+
+**Replenishment** ((s, S), daily review, lost sales; lead time 7 days; simulated on the 28 hold-out days for 3,000 series)
+
+| Policy | Fill rate | Avg stock value | Lost units | Holding cost | Lost margin | Holding + lost margin |
+|---|---|---|---|---|---|---|
+| Uniform: every SKU at 95% cycle service | 97.1% | $145,679 | 2,976 | $2,794 | $3,944 | $6,737 |
+| MIP: one level per segment, same stock budget | 97.1% | $146,108 | 2,979 | $2,802 | $4,152 | $6,954 |
+
+On the backtest folds the MIP plan costs -0.7% against uniform; on the hold-out +3.2%. Levels chosen per segment: 0.97, 0.9, 0.9, 0.98, 0.97, 0.95, 0.95, 0.95, 0.97, 0.95, 0.98, 0.9 (segments ordered by demand-rate quartile, then price tercile).
+MIP: 12 segments x 8 levels = 96 binary variables, PuLP + CBC; the whole scenario (fold simulations + solve + hold-out simulation) took 0.2 s.
+Cost assumptions (M5 has no cost data): holding 25% of price per year, a lost sale costs 30% of price.
+
+**What-if: lead time x service level** (uniform plan; fill rate / avg stock value / holding + lost margin)
+
+| Lead time | service 90% | service 95% | service 98% |
+|---|---|---|---|
+| 3 days | 96.8% / $96,189 / $5,948 | 97.5% / $104,895 / $5,433 | 98.1% / $114,753 / $5,034 |
+| 7 days | 96.3% / $130,934 / $7,336 | 97.1% / $145,679 / $6,737 | 97.9% / $162,926 / $6,280 |
+| 14 days | 96.1% / $201,506 / $8,826 | 97.1% / $225,741 / $8,301 | 97.9% / $253,676 / $8,020 |
+
+The MIP plan has the lower hold-out cost in 0 of 9 settings (full table: `artifacts/results/replenishment.json`).
+
+**Run time** (local PySpark, arm64, 8 cores, PySpark 4.3.0)
+
+| Stage | Seconds |
+|---|---|
+| prepare and profile | 66 |
+| features | 166 |
+| backtest | 1,530 |
+| replenishment | 5 |
+| total | 1,770 |
 <!-- RESULTS:END -->
+
+## What the numbers say
+
+- **Forecasting.** At SKU x store x day level most M5 series are
+  intermittent, so every model's WAPE is high and per-series WAPE is often
+  above 100%. Both LightGBM variants beat seasonal naive clearly and ETS only
+  by a little; splitting LightGBM into one model per forecast week helps
+  most in the first week, where it can use fresher sales. On the hold-out
+  LightGBM under-forecasts more than it did in the backtest: the backtest
+  was too optimistic about bias.
+- **Inventory.** The MIP did not beat the uniform plan on the hold-out in
+  any of the nine lead time x service settings. It finds a small gain on
+  the backtest folds, but that gain does not carry over: under these cost
+  assumptions a lost sale costs much more than holding a unit for a month in
+  every segment, so moving stock between segments has little to win, and
+  fold-to-fold noise is larger than that. The levers that move cost are the
+  overall service level and, above all, the supplier lead time (what-if
+  table).
+
+## What did not work
+
+- **A per-SKU MIP.** Choosing a service level for each of the 3,000 SKUs
+  separately looked better on the backtest folds and was clearly worse on
+  the hold-out: three 28-day folds of intermittent demand give each SKU a
+  noisy cost estimate, and the MIP picked the noise. Segments pool those
+  estimates; they reduced the loss but did not turn it into a gain.
+- **Minimising stock value under a service target**, the first design,
+  held less stock than the uniform plan but lost more sales than it saved,
+  because a lost sale (30% margin) costs far more than a month of holding
+  (25% a year).
+- These designs were compared on the hold-out before settling on
+  segments, so for the inventory part the hold-out is not fully untouched.
+  The forecasting choice (one model per week vs one 28-day model) was made
+  on the backtest folds only.
 
 ## Run it
 
@@ -81,11 +189,12 @@ make test       # = uv run pytest
 ```
 
 `make all` downloads the data (50 MB zip, checked against a SHA-256), runs the
-whole pipeline and rewrites the Results section above from
+whole pipeline (about 30 minutes on an 8-core laptop; most of it is training
+20 LightGBM models) and rewrites the Results section above from
 `reports/results.md`. Single steps: `uv run retail-forecast all`,
 `uv run retail-forecast what-if --lead-time 14 --service-level 0.98`.
 
-The tests (`pytest`, about 30 s) run the full pipeline on a small synthetic
+The tests (`pytest`, about 70 s) run the full pipeline on a small synthetic
 data set written in the M5 file layout, then check: canonical schema, that
 the unpivot keeps every unit, pre-launch drops, the leakage rule, backtest
 windows, the MIP constraint, the inventory simulation, and every MCP tool
@@ -109,7 +218,22 @@ or open Claude Code in this folder: `.mcp.json` registers it for the project.
 | `backtest_results(view)` | WAPE and bias per model: overall, per window, per category |
 | `what_if(lead_time_days, service_level, policy, series_ids?)` | re-planned policy simulated on the hold-out weeks, with the change against the default plan |
 
-<!-- MCP-EXAMPLE -->
+A real exchange (17 Dec 2026, `claude -p` with this repo's `.mcp.json`):
+
+> **Prompt:** Using the retail-forecast MCP tools: what is the backtest and
+> hold-out WAPE of each model, and what happens to fill rate, average stock
+> value and cost if the supplier lead time goes from 7 to 14 days with the
+> uniform policy?
+>
+> **Claude Code** called `backtest_results(view="overall")` and
+> `what_if(lead_time_days=14, policy="uniform")`, then answered: LightGBM is
+> best on the hold-out (0.746 WAPE; ETS 0.758, seasonal naive 0.886); with a
+> 14-day lead time the fill rate stays at 97.1%, average stock value rises by
+> about $80k to $226k, and holding + lost margin rises by about $1.6k to
+> $8.3k over the 28 days. *The longer lead time is absorbed by carrying more
+> stock rather than losing sales.*
+
+`examples/mcp_client.py` does the same over stdio with the Python MCP client.
 
 ## Run it on Databricks (Free Edition)
 
@@ -128,7 +252,8 @@ Parquet; pyspark is not installed by pip (the runtime has its own). The code
 avoids APIs that serverless Spark Connect does not support (SparkContext,
 RDDs, caching).
 
-<!-- DATABRICKS-STATUS -->
+**Status:** the notebook has not been run on Databricks yet; everything in
+the Results section comes from the local PySpark run.
 
 ## Layout
 

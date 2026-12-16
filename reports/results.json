@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-17",
+  "series": 3000,
+  "wape": {
+    "backtest/seasonal_naive": 0.8926243464068749,
+    "backtest/ets": 0.7707288218402006,
+    "backtest/lightgbm_lag28": 0.7870136145842801,
+    "backtest/lightgbm": 0.7740310598293793,
+    "holdout/seasonal_naive": 0.8863740083699885,
+    "holdout/ets": 0.7581399179143706,
+    "holdout/lightgbm_lag28": 0.750447513735009,
+    "holdout/lightgbm": 0.7458960363469117
+  },
+  "bias": {
+    "backtest/seasonal_naive": -0.06051844165264611,
+    "backtest/ets": -0.018271565324530156,
+    "backtest/lightgbm_lag28": -0.015821809659013662,
+    "backtest/lightgbm": -0.0036089198554272663,
+    "holdout/seasonal_naive": -0.07215473797663782,
+    "holdout/ets": -0.03627446325558079,
+    "holdout/lightgbm_lag28": -0.08898483268838114,
+    "holdout/lightgbm": -0.08207575321363829
+  },
+  "replenishment_default": {
+    "uniform": {
+      "policy": "uniform",
+      "lead_time_days": 7,
+      "service_level_target": 0.95,
+      "series": 3000,
+      "days": 28,
+      "solver": {
+        "status": "n/a"
+      },
+      "sim_fill_rate": 0.9711031489411285,
+      "sim_lost_units": 2976.0,
+      "sim_avg_stock_units": 42481.28571428571,
+      "sim_avg_stock_value": 145678.85118457943,
+      "sim_holding_cost": 2793.8409960261197,
+      "sim_lost_margin": 3943.549728235602,
+      "sim_total_cost": 6737.3907242617215,
+      "sim_orders": 8943,
+      "assumptions": {
+        "holding_rate_per_year": 0.25,
+        "gross_margin": 0.3,
+        "order_cycle_days": 7
+      },
+      "seconds": 0.004835875006392598
+    },
+    "optimised": {
+      "policy": "optimised",
+      "lead_time_days": 7,
+      "service_level_target": 0.95,
+      "series": 3000,
+      "days": 28,
+      "solver": {
+        "status": "Optimal",
+        "segments": 12,
+        "levels_by_segment": [
+          0.97,
+          0.9,
+          0.9,
+          0.98,
+          0.97,
+          0.95,
+          0.95,
+          0.95,
+          0.97,
+          0.95,
+          0.98,
+          0.9
+        ],
+        "binary_variables": 96,
+        "fold_stock_value_budget": 149356.487501537,
+        "fold_stock_value": 149349.04576604726,
+        "fold_cost": 4476.046518445562,
+        "fold_cost_uniform": 4508.396844062832
+      },
+      "sim_fill_rate": 0.9710740190509481,
+      "sim_lost_units": 2979.0,
+      "sim_avg_stock_units": 43226.42857142857,
+      "sim_avg_stock_value": 146107.92773884803,
+      "sim_holding_cost": 2802.0698614462744,
+      "sim_lost_margin": 4151.618266448379,
+      "sim_total_cost": 6953.688127894653,
+      "sim_orders": 8943,
+      "assumptions": {
+        "holding_rate_per_year": 0.25,
+        "gross_margin": 0.3,
+        "order_cycle_days": 7
+      },
+      "seconds": 0.17580687499139458
+    }
+  },
+  "mip_wins_of_9": 0,
+  "timings": {
+    "prepare_and_profile_s": 65.80623579199892,
+    "features_s": 165.50383549998514,
+    "backtest_s": 1529.6222822089912,
+    "replenishment_s": 4.639048916986212,
+    "total_s": 1770.3689412500244
+  }
+}
