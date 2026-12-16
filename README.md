@@ -120,7 +120,7 @@ LightGBM hold-out WAPE vs the better baseline: -1.2% points (-1.6% relative).
 | MIP: one level per segment, same stock budget | 97.1% | $146,108 | 2,979 | $2,802 | $4,152 | $6,954 |
 
 On the backtest folds the MIP plan costs -0.7% against uniform; on the hold-out +3.2%. Levels chosen per segment: 0.97, 0.9, 0.9, 0.98, 0.97, 0.95, 0.95, 0.95, 0.97, 0.95, 0.98, 0.9 (segments ordered by demand-rate quartile, then price tercile).
-MIP: 12 segments x 8 levels = 96 binary variables, PuLP + CBC; the whole scenario (fold simulations + solve + hold-out simulation) took 0.2 s.
+MIP: 12 segments x 8 levels = 96 binary variables, PuLP + CBC; the whole scenario (fold simulations + solve + hold-out simulation) took 0.1 s.
 Cost assumptions (M5 has no cost data): holding 25% of price per year, a lost sale costs 30% of price.
 
 **What-if: lead time x service level** (uniform plan; fill rate / avg stock value / holding + lost margin)
@@ -138,10 +138,10 @@ The MIP plan has the lower hold-out cost in 0 of 9 settings (full table: `artifa
 | Stage | Seconds |
 |---|---|
 | prepare and profile | 66 |
-| features | 166 |
-| backtest | 1,530 |
-| replenishment | 5 |
-| total | 1,770 |
+| features | 127 |
+| backtest | 1,338 |
+| replenishment | 3 |
+| total | 1,540 |
 <!-- RESULTS:END -->
 
 ## What the numbers say
@@ -190,7 +190,7 @@ make test       # = uv run pytest
 ```
 
 `make all` downloads the data (50 MB zip, checked against a SHA-256), runs the
-whole pipeline (about 30 minutes on an 8-core laptop; most of it is training
+whole pipeline (25 to 30 minutes on an 8-core laptop; most of it is training
 20 LightGBM models) and rewrites the Results section above from
 `reports/results.md`. Single steps: `uv run retail-forecast all`,
 `uv run retail-forecast what-if --lead-time 14 --service-level 0.98`.

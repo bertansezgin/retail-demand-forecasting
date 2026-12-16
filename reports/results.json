@@ -44,7 +44,7 @@
         "gross_margin": 0.3,
         "order_cycle_days": 7
       },
-      "seconds": 0.004835875006392598
+      "seconds": 0.003098582965321839
     },
     "optimised": {
       "policy": "optimised",
@@ -88,15 +88,15 @@
         "gross_margin": 0.3,
         "order_cycle_days": 7
       },
-      "seconds": 0.17580687499139458
+      "seconds": 0.10720704204868525
     }
   },
   "mip_wins_of_9": 0,
   "timings": {
-    "prepare_and_profile_s": 65.80623579199892,
-    "features_s": 165.50383549998514,
-    "backtest_s": 1529.6222822089912,
-    "replenishment_s": 4.639048916986212,
-    "total_s": 1770.3689412500244
+    "prepare_and_profile_s": 65.56479650002439,
+    "features_s": 127.39275220909622,
+    "backtest_s": 1338.2703627910232,
+    "replenishment_s": 3.3427984580630437,
+    "total_s": 1539.8927447920432
   }
 }
