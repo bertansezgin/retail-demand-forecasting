@@ -34,17 +34,11 @@ def zero_runs(sales):
 
 
 def build_gap_report(tables: dict, cfg: Config) -> dict:
-    raw = tables["_raw"]
+    raw = tables["_raw_stats"]
     sales, calendar, price = tables["sales"], tables["calendar"], tables["price"]
-    all_days = tables["_sales_all_days"]
 
     report: dict = {"state_id": cfg.state_id, "n_items_requested": cfg.n_items}
-    report["raw"] = {
-        "series_in_file": raw.n_raw_series,
-        "day_columns": len(raw.day_columns),
-        "calendar_rows": raw.calendar.count(),
-        "price_rows_in_file": raw.prices.count(),
-    }
+    report["raw"] = dict(raw)
 
     # --- calendar -----------------------------------------------------------
     cal = _one(
@@ -79,7 +73,7 @@ def build_gap_report(tables: dict, cfg: Config) -> dict:
     kept["duplicate_keys"] = kept["rows"] - sales.select("series_id", "day").distinct().count()
     report["sales_kept"] = kept
 
-    all_rows = all_days.count()
+    all_rows = raw["series_selected"] * raw["day_columns"]  # the wide file has every day
     report["pre_launch"] = {
         "rows_dropped": all_rows - kept["rows"],
         "share_of_rows": (all_rows - kept["rows"]) / all_rows if all_rows else 0.0,
@@ -87,7 +81,7 @@ def build_gap_report(tables: dict, cfg: Config) -> dict:
         .agg(F.min("day").alias("d0"))
         .where(F.col("d0") > 1)
         .count(),
-        "series_never_priced": all_days.select("series_id").distinct().count() - kept["series"],
+        "series_never_priced": raw["series_selected"] - kept["series"],
     }
 
     # --- price coverage -----------------------------------------------------

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "retail-forecast": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "retail-forecast-mcp"]
+    }
+  }
+}

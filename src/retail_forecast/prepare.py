@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pyspark.sql import DataFrame, functions as F, types as T
 
 from .config import Config
-from .spark import write_table
+from .spark import read_table, write_table
 
 SALES_FILE = "sales_train_evaluation.csv"
 CALENDAR_FILE = "calendar.csv"
@@ -138,6 +138,7 @@ def first_price_week(prices: DataFrame) -> DataFrame:
 
 
 def build_canonical(raw: RawData, cfg: Config) -> dict[str, DataFrame]:
+    """Lazy canonical tables (nothing is computed until they are written)."""
     calendar = canonical_calendar(raw, cfg)
     item = raw.sales_wide.select("item_id", "dept_id", "cat_id").distinct()
     store = raw.sales_wide.select("store_id", "state_id").distinct()
@@ -166,14 +167,26 @@ def build_canonical(raw: RawData, cfg: Config) -> dict[str, DataFrame]:
         "calendar": calendar,
         "price": price,
         "sales": sales,
-        "_sales_all_days": long,  # kept for the gap report only, not written
     }
 
 
-def run_prepare(spark, cfg: Config) -> dict[str, DataFrame]:
+def run_prepare(spark, cfg: Config) -> dict:
+    """Write the canonical tables, then hand them back read from storage.
+
+    Re-reading matters: without caching (not available on serverless), every
+    later action on the in-memory lineage would parse the raw CSVs again.
+    """
     raw = load_raw(spark, cfg)
     tables = build_canonical(raw, cfg)
     for name in ["item", "store", "calendar", "price", "sales"]:
         write_table(cfg, tables[name], name)
-    tables["_raw"] = raw
-    return tables
+    selected = raw.sales_wide.count()
+    out = {name: read_table(cfg, spark, name) for name in ["item", "store", "calendar", "price", "sales"]}
+    out["_raw_stats"] = {
+        "series_in_file": raw.n_raw_series,
+        "series_selected": selected,
+        "day_columns": len(raw.day_columns),
+        "calendar_rows": raw.calendar.count(),
+        "price_rows_in_file": raw.prices.count(),
+    }
+    return out
