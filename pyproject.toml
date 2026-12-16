@@ -15,7 +15,7 @@ dependencies = [
     "pyarrow>=15",
     "lightgbm>=4.3",
     "statsforecast>=1.7",
-    "pulp>=2.8",
+    "pulp>=2.8,<3",
     "scipy>=1.11",
     "mcp>=1.9",
 ]
