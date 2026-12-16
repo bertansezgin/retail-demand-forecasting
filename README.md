@@ -4,8 +4,8 @@ A small, complete forecasting-to-decision pipeline on public Walmart data (M5):
 PySpark data preparation, three forecasting models compared in a rolling-origin
 backtest, an (s, S) inventory policy whose service levels are chosen by a
 mixed-integer program, what-if scenarios, and an MCP server so an AI agent can
-ask for forecasts and run scenarios. The same pipeline runs locally with PySpark
-and as a Databricks notebook.
+ask for forecasts and run scenarios. It runs locally with PySpark; the same
+code is packaged as a Databricks notebook (not yet run there, see below).
 
 Personal project. The data is public; the cost figures in the inventory part
 are stated assumptions, because M5 has no cost data.
@@ -17,8 +17,8 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
                                                                 │
           ┌─────────────────────────────────────────────────────┤
           ▼                                                     ▼
- Spark applyInPandas: per-series                     LightGBM: one global model
- seasonal naive + ETS                                 over all series
+ Spark applyInPandas: per-series                     LightGBM: global models over
+ seasonal naive + ETS                                 all series, one per forecast week
           └──────────────► rolling-origin backtest ◄────────────┘
                            WAPE, bias; hold-out weeks scored once
                                        │
@@ -40,7 +40,7 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
    pre-launch rows, intermittent series, long zero runs that look like
    stock-outs or delistings (`artifacts/results/gap_report.md`).
 3. **Features.** Built in PySpark with range windows on the day number: lags
-   of 28 to 56 days, same-weekday mean, rolling means and spread, price
+   of 7 to 56 days, same-weekday mean, rolling means and spread, price
    relative to its running mean, week-on-week price change, calendar events,
    SNAP days. Each demand feature is built four times, at least 7, 14, 21
    and 28 days old. A test overwrites the most recent days and checks that
@@ -69,8 +69,8 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
      three backtest folds, and the MIP minimises holding cost + lost margin
      while holding no more stock value than the uniform plan.
 
-   Both plans are then simulated on the hold-out actuals, which neither the
-   forecasts nor the MIP saw.
+   Both plans are then simulated on the hold-out actuals; neither the
+   forecasts nor the MIP are fitted on them (but see "What did not work").
 7. **What-if.** `what_if(lead_time_days, service_level)` re-plans and
    re-simulates: what happens to fill rate, stock and cost if the supplier
    takes 14 days instead of 7, or the target goes from 95% to 98%.
@@ -148,8 +148,9 @@ The MIP plan has the lower hold-out cost in 0 of 9 settings (full table: `artifa
 
 - **Forecasting.** At SKU x store x day level most M5 series are
   intermittent, so every model's WAPE is high and per-series WAPE is often
-  above 100%. Both LightGBM variants beat seasonal naive clearly and ETS only
-  by a little; splitting LightGBM into one model per forecast week helps
+  above 100%. ETS and LightGBM are close: on the backtest folds ETS is
+  slightly better, on the hold-out LightGBM is; both are far ahead of
+  seasonal naive. Splitting LightGBM into one model per forecast week helps
   most in the first week, where it can use fresher sales. On the hold-out
   LightGBM under-forecasts more than it did in the backtest: the backtest
   was too optimistic about bias.
