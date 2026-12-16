@@ -119,7 +119,7 @@ def choose_service_levels(
     prob += pulp.lpSum(cost[i, j] * x[i][j] for i in range(n) for j in range(k))
     for i in range(n):
         prob += pulp.lpSum(x[i]) == 1
-    prob += pulp.lpSum(weights[i] * grid[j] * x[i][j] for i in range(n) for j in range(k)) >= target
+    prob += pulp.lpSum(weights[i] * grid[j] * x[i][j] for i in range(n) for j in range(k)) >= min(target + 1e-6, float(grid.max()))  # CBC tolerance
     status = prob.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=60, gapRel=1e-4))
     chosen = np.array([max(range(k), key=lambda j: x[i][j].value() or 0) for i in range(n)])
     return grid[chosen], pulp.LpStatus[status]
