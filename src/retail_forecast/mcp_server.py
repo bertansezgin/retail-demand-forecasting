@@ -43,6 +43,11 @@ def _forecasts() -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+@lru_cache(maxsize=1)
+def _planning():
+    return replenish.planning_data(_forecasts())
+
+
 def _json(name: str) -> dict:
     path = _cfg().results_dir / name
     if not path.exists():
@@ -124,16 +129,18 @@ def what_if(
     series_ids: list[str] | None = None,
 ) -> dict:
     """Re-plan the (s, S) replenishment policy under a different supplier lead time (1-28 days)
-    or service-level target (0.5-0.995) and simulate it on the hold-out weeks.
-    'optimised' picks a service level per SKU with a MIP (least stock value for the target);
-    'uniform' gives every SKU the target. Returns fill rate, stock, cost, and the change
-    against the default plan (7 days, 0.95, same policy). Optionally limit to series_ids."""
-    cfg, fc = _cfg(), _forecasts()
-    res = replenish.what_if(fc, cfg, lead_time_days, service_level, policy, series_ids)
-    base = replenish.what_if(fc, cfg, cfg.lead_time_days, cfg.service_level, policy, series_ids)
+    or service level (0.5-0.995) and simulate it on the hold-out weeks.
+    'uniform' gives every SKU that service level. 'optimised' gives each of 12 segments
+    (demand rate x price) one level chosen by a MIP: least holding + lost-margin cost on the
+    backtest weeks, with no more stock value than the uniform plan. Returns fill rate, stock,
+    cost, and the change against the default plan (7 days, 0.95, same policy).
+    Optionally limit to series_ids."""
+    cfg, data = _cfg(), _planning()
+    res = replenish.what_if(None, cfg, lead_time_days, service_level, policy, series_ids, data=data)
+    base = replenish.what_if(None, cfg, cfg.lead_time_days, cfg.service_level, policy, series_ids, data=data)
     per_series = res.pop("_per_series")
     base.pop("_per_series")
-    keys = ["sim_fill_rate", "sim_avg_stock_value", "sim_total_cost", "sim_lost_units", "planned_stock_value"]
+    keys = ["sim_fill_rate", "sim_avg_stock_value", "sim_total_cost", "sim_lost_units"]
     res["change_vs_default"] = {k: round(res[k] - base[k], 4) for k in keys}
     if series_ids:
         res["per_series"] = _round(per_series.head(50).to_dict(orient="records"), 3)

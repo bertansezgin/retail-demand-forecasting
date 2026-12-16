@@ -58,9 +58,10 @@ class Config:
     # --- replenishment (assumptions, not data: M5 has no cost data) ---------
     lead_time_days: int = 7
     order_cycle_days: int = 7  # S - s covers this many days of demand
-    service_level: float = 0.95  # demand-weighted cycle service level target
+    service_level: float = 0.95  # cycle service level of the uniform plan; sets the stock budget
     holding_rate_per_year: float = 0.25  # share of unit price per year
     gross_margin: float = 0.30  # lost margin per unit short, share of price
+    segment_bins: tuple[int, int] = (4, 3)  # demand-rate quantiles x price quantiles
     service_grid: tuple[float, ...] = (0.80, 0.85, 0.90, 0.95, 0.97, 0.98, 0.99, 0.995)
 
     @property

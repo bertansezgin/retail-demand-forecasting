@@ -38,7 +38,8 @@ def test_every_model_forecasts_every_window(run):
     cfg, _ = run
     fc = pd.read_parquet(cfg.results_dir / "forecasts.parquet")
     counts = fc.groupby(["window", "model"]).size().unstack()
-    assert set(counts.columns) == {"seasonal_naive", "ets", "lightgbm"}
+    assert set(counts.columns) == {"seasonal_naive", "ets", "lightgbm", "lightgbm_lag28"}
+    assert counts.nunique().eq(1).all()  # every model forecasts the same rows
     assert set(counts.index) == {"fold_1", "fold_2", "fold_3", "holdout", "future"}
     assert (fc["day"] >= fc["origin_day"]).all()
     assert (fc["day"] < fc["origin_day"] + cfg.horizon).all()
@@ -50,3 +51,11 @@ def test_metrics_cover_backtest_and_holdout(run):
     overall = pd.DataFrame(out["metrics"]["overall"])
     assert set(overall["stage"]) == {"backtest", "holdout"}
     assert overall["wape"].between(0, 5).all()
+
+
+def test_weekly_models_cover_the_horizon_once(run):
+    cfg, _ = run
+    fc = pd.read_parquet(cfg.results_dir / "forecasts.parquet")
+    lgb = fc[fc["model"] == "lightgbm"]
+    assert not lgb.duplicated(["series_id", "origin_day", "day"]).any()
+    assert set(lgb["day"] - lgb["origin_day"]) == set(range(cfg.horizon))

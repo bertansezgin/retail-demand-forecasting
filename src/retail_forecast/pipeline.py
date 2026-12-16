@@ -18,12 +18,13 @@ WHAT_IF_SERVICE = (0.90, 0.95, 0.98)
 
 def run_replenishment(cfg: Config) -> dict:
     fc = pd.read_parquet(cfg.results_dir / "forecasts.parquet")
+    data = replenish.planning_data(fc)
     rows = []
     for lead in WHAT_IF_LEAD_TIMES:
         for sl in WHAT_IF_SERVICE:
             for pol in ("uniform", "optimised"):
                 t = time.perf_counter()
-                r = replenish.what_if(fc, cfg, lead_time_days=lead, service_level=sl, policy=pol)
+                r = replenish.what_if(None, cfg, lead_time_days=lead, service_level=sl, policy=pol, data=data)
                 per_series = r.pop("_per_series")
                 r["seconds"] = time.perf_counter() - t
                 rows.append(r)

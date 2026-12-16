@@ -46,8 +46,23 @@ def make_origins(last_actual_day: int, cfg: Config) -> Origins:
 
 
 def load_features_pandas(spark, cfg: Config, first_day: int) -> pd.DataFrame:
-    feats = read_table(cfg, spark, "features")
-    return feats.where(feats.day >= first_day).toPandas()
+    """Features from first_day on, as pandas with float32 numbers.
+
+    Read as Parquet files rather than through toPandas(): collecting ~2.6M rows x
+    60+ columns through the Spark driver exceeds spark.driver.maxResultSize
+    (1 GB, and not settable on serverless). On Databricks the Delta table is
+    first exported to Parquet in the volume.
+    """
+    if cfg.uc_schema:
+        path = cfg.work_dir / "features_export"
+        feats = read_table(cfg, spark, "features")
+        feats.where(feats.day >= first_day).write.mode("overwrite").parquet(str(path))
+    else:
+        path = cfg.processed_dir / "features"
+    df = pd.read_parquet(path, filters=[("day", ">=", first_day)])
+    floats = df.select_dtypes("float64").columns
+    df[floats] = df[floats].astype("float32")
+    return df
 
 
 def run_backtest(spark, cfg: Config) -> dict:
@@ -65,11 +80,10 @@ def run_backtest(spark, cfg: Config) -> dict:
     t = time.perf_counter()
     feats = load_features_pandas(spark, cfg, min(all_origins) - cfg.train_days)
     cats = category_levels(feats)
-    lgbm_parts, final_model = [], None
+    lgbm_parts, final_models = [], {}
     for o in all_origins:
-        fc, model = lgbm_forecast_at_origin(feats, o, cats, cfg)
+        fc, final_models = lgbm_forecast_at_origin(feats, o, cats, cfg)
         lgbm_parts.append(fc)
-        final_model = model
     timings["lightgbm_s"] = time.perf_counter() - t
 
     fc = pd.concat([base, *lgbm_parts], ignore_index=True)
@@ -80,7 +94,8 @@ def run_backtest(spark, cfg: Config) -> dict:
     cfg.results_dir.mkdir(parents=True, exist_ok=True)
     fc.to_parquet(cfg.results_dir / "forecasts.parquet", index=False)
     (cfg.work_dir / "models").mkdir(parents=True, exist_ok=True)
-    final_model.save_model(str(cfg.work_dir / "models" / "lightgbm_final.txt"))
+    for m, model in final_models.items():  # the models behind the future forecast
+        model.save_model(str(cfg.work_dir / "models" / f"lightgbm_min_lag_{m}.txt"))
 
     scored = fc[fc["window"] != "future"]
     metrics = score(scored)

@@ -11,11 +11,11 @@ from retail_forecast import mcp_server
 def server(run, monkeypatch):
     cfg, _ = run
     monkeypatch.setenv("RF_WORK_DIR", str(cfg.work_dir))
-    mcp_server._cfg.cache_clear()
-    mcp_server._forecasts.cache_clear()
+    for f in (mcp_server._cfg, mcp_server._forecasts, mcp_server._planning):
+        f.cache_clear()
     yield mcp_server.server
-    mcp_server._cfg.cache_clear()
-    mcp_server._forecasts.cache_clear()
+    for f in (mcp_server._cfg, mcp_server._forecasts, mcp_server._planning):
+        f.cache_clear()
 
 
 def _call(server, name, args=None):
@@ -52,7 +52,7 @@ def test_forecast_tool_returns_28_days(server):
 
 def test_backtest_and_what_if_tools(server):
     _, res = _call(server, "backtest_results", {"view": "overall"})
-    assert {r["model"] for r in _payload(res)} == {"lightgbm", "ets", "seasonal_naive"}
+    assert {r["model"] for r in _payload(res)} == {"lightgbm", "lightgbm_lag28", "ets", "seasonal_naive"}
     _, res = _call(server, "what_if", {"lead_time_days": 14, "service_level": 0.9, "policy": "uniform"})
     out = _payload(res)
     assert out["lead_time_days"] == 14 and "change_vs_default" in out
