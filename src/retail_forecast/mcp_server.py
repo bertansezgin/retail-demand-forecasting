@@ -125,12 +125,13 @@ def backtest_results(view: Literal["overall", "by_window", "by_category"] = "ove
 def what_if(
     lead_time_days: int = 7,
     service_level: float = 0.95,
-    policy: Literal["optimised", "uniform"] = "optimised",
+    policy: Literal["uniform", "optimised"] = "uniform",
     series_ids: list[str] | None = None,
 ) -> dict:
     """Re-plan the (s, S) replenishment policy under a different supplier lead time (1-28 days)
     or service level (0.5-0.995) and simulate it on the hold-out weeks.
-    'uniform' gives every SKU that service level. 'optimised' gives each of 12 segments
+    'uniform' (default) gives every SKU that service level; it had the lower hold-out cost.
+    'optimised' gives each of 12 segments
     (demand rate x price) one level chosen by a MIP: least holding + lost-margin cost on the
     backtest weeks, with no more stock value than the uniform plan. Returns fill rate, stock,
     cost, and the change against the default plan (7 days, 0.95, same policy).

@@ -73,7 +73,9 @@ M5 raw CSVs ──► PySpark: canonical tables + gap report ──► PySpark: 
    forecasts nor the MIP are fitted on them (but see "What did not work").
 7. **What-if.** `what_if(lead_time_days, service_level)` re-plans and
    re-simulates: what happens to fill rate, stock and cost if the supplier
-   takes 14 days instead of 7, or the target goes from 95% to 98%.
+   takes 14 days instead of 7, or the target goes from 95% to 98%. It
+   uses the uniform plan unless asked for the MIP plan, because the MIP plan
+   did not win on the hold-out.
 
 ## Results
 

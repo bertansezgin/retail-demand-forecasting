@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> None:
     w = sub.add_parser("what-if", help="one replenishment scenario on existing forecasts")
     w.add_argument("--lead-time", type=int, default=None)
     w.add_argument("--service-level", type=float, default=None)
-    w.add_argument("--policy", choices=["optimised", "uniform"], default="optimised")
+    w.add_argument("--policy", choices=["optimised", "uniform"], default="uniform")
     args = p.parse_args(argv)
     cfg = load_config()
 

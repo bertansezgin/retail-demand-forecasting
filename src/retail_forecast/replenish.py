@@ -285,7 +285,7 @@ def evaluate_policy(data: PlanningData, cfg: Config, lead_time: int, service_lev
 
 
 def what_if(forecasts: pd.DataFrame | None, cfg: Config, lead_time_days: int | None = None,
-            service_level: float | None = None, policy: str = "optimised",
+            service_level: float | None = None, policy: str = "uniform",
             series_ids: list[str] | None = None, data: PlanningData | None = None) -> dict:
     """Re-plan under a changed lead time or service level and simulate the hold-out weeks.
     Pass `data` (from planning_data) to skip rebuilding it from the forecasts."""
